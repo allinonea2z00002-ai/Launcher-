@@ -39,7 +39,7 @@ class MainActivity : Activity() {
     private val appLoader = Executors.newSingleThreadExecutor()
     var jiggle: Boolean = false
     var torchOn: Boolean = false
-    var islandExpanded: Boolean = false
+    var welcomeDismissed: Boolean = false
 
     val clockViews = ArrayList<Pair<TextView, String>>()
     val batteryViews = ArrayList<TextView>()
@@ -91,6 +91,9 @@ class MainActivity : Activity() {
         // from the background loader a moment later.
         renderHome()
         loadAppsAsync(forceRender = true)
+        // Default setup first: welcome screen until this is the
+        // phone's home launcher (skip always works, Back too).
+        if (!isDefaultLauncher()) showWelcome()
 
         val filter = IntentFilter()
         filter.addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -161,13 +164,12 @@ class MainActivity : Activity() {
     }
 
     /**
-     * iPhone theme: hide the system status bar and draw our own status row
-     * (time + Dynamic Island + Wi-Fi/battery), so the island sits in the
-     * status row like the demo instead of floating below it. Swipe-down
-     * still reveals the system bar transiently. Other themes keep it.
+     * System status bar stays visible by default (notification icons
+     * matter). Only hidden if the user turns it on in সাজান; swipe-down
+     * still reveals it transiently then.
      */
     fun applyStatusBar() {
-        val hide = store.theme == 3 && store.hideStatusBar
+        val hide = store.hideStatusBar
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val controller = window.insetsController
@@ -189,21 +191,16 @@ class MainActivity : Activity() {
                 flags = flags or View.SYSTEM_UI_FLAG_FULLSCREEN or
                     View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             }
-            if (store.theme == 1) {
-                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                    View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            }
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = flags
         } catch (e: Exception) {
-            // If Vivo refuses to hide it, our drawn row stays compact.
+            // Status bar simply stays as the phone shows it.
         }
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         jiggle = false
-        islandExpanded = false
         closeOverlay()
         renderHome()
     }
@@ -224,8 +221,6 @@ class MainActivity : Activity() {
             view.text = when (kind) {
                 "date" -> dateText()
                 "datetime" -> dateText() + "  •  " + timeText()
-                "island" -> if (islandExpanded) timeText() + "  •  " + batteryText(this) else ""
-                "statusright" -> statusRightText(this)
                 else -> timeText()
             }
         }
@@ -334,12 +329,14 @@ class MainActivity : Activity() {
         }
     }
 
-    fun openIntent(intent: Intent, failMsg: String) {
-        try {
+    fun openIntent(intent: Intent, failMsg: String): Boolean {
+        return try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
+            true
         } catch (e: Exception) {
             toastBn(failMsg)
+            false
         }
     }
 
@@ -373,21 +370,62 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Default-launcher flow, front and centre. RoleManager first; if the
+     * role is unavailable, declined or fails, fall back to the system
+     * home/default-apps settings with a plain instruction.
+     */
     fun requestDefaultLauncher() {
+        closeOverlay()
+        if (isDefaultLauncher()) {
+            toastBn("এই অ্যাপটাই এখন ডিফল্ট লঞ্চার ✓")
+            renderHome()
+            return
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val rm = getSystemService(RoleManager::class.java)
-                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) &&
-                    !rm.isRoleHeld(RoleManager.ROLE_HOME)
-                ) {
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    toastBn("তালিকা থেকে Launcher বেছে নাও")
                     @Suppress("DEPRECATION")
                     startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 42)
                     return
                 }
             }
-            openIntent(Intent(Settings.ACTION_HOME_SETTINGS), "হোম সেটিংস খোলা গেল না")
         } catch (e: Exception) {
-            openIntent(Intent(Settings.ACTION_HOME_SETTINGS), "হোম সেটিংস খোলা গেল না")
+            // fall through to settings below
+        }
+        openDefaultSettings()
+    }
+
+    private fun openDefaultSettings() {
+        toastBn("তালিকা থেকে Launcher বেছে নাও")
+        val home = Intent(Settings.ACTION_HOME_SETTINGS)
+        try {
+            startActivity(home)
+            return
+        } catch (e: Exception) {
+            // try the broader default-apps screen next
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        } catch (e: Exception) {
+            toastBn("সেটিংস থেকে ডিফল্ট লঞ্চার বেছে নাও: সেটিংস → অ্যাপ → ডিফল্ট অ্যাপ → হোম")
+        }
+    }
+
+    @Deprecated("Role request result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42) {
+            if (isDefaultLauncher()) {
+                welcomeDismissed = true
+                toastBn("হয়ে গেছে — এখন এটাই ফোনের হোম স্ক্রিন ✓")
+            } else {
+                // Declined in the system dialog: offer the settings route.
+                openDefaultSettings()
+            }
+            renderHome()
         }
     }
 

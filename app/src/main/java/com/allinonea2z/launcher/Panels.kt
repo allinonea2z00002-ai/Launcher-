@@ -19,19 +19,14 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
-private fun MainActivity.panelBg(): Int = when (store.theme) {
-    1 -> 0xF7F2F8FF.toInt()
-    3 -> 0xF21A1A33.toInt()
-    else -> 0xF2101726.toInt()
-}
-
-private fun MainActivity.panelInk(): Int = themeTextColor(store.theme)
-private fun MainActivity.panelSub(): Int = themeSubColor(store.theme)
+private fun MainActivity.panelBg(): Int = 0xF2101726.toInt()
+private fun MainActivity.panelInk(): Int = Color.WHITE
+private fun MainActivity.panelSub(): Int = PREMIUM_SUB
 
 private fun MainActivity.panelShell(title: String): LinearLayout {
     val root = vbox()
     root.setBackgroundColor(panelBg())
-    root.pad(this, 18, if (store.theme == 3 && store.hideStatusBar) 18 else 44, 18, 16)
+    root.pad(this, 18, if (store.hideStatusBar) 18 else 44, 18, 16)
     val header = hbox()
     header.addView(tv(title, 22f, panelInk(), bold = true), lpW(0, WRAP, 1f))
     val close = tv("✕", 20f, panelInk(), bold = true, gravity = Gravity.CENTER)
@@ -94,7 +89,7 @@ fun MainActivity.openDrawer() {
                 val hScroll = HorizontalScrollView(this)
                 val row = hbox()
                 for (entry in recent) {
-                    row.addView(appIconView(entry, panelInk()), lp(dp(78), WRAP))
+                    row.addView(appIconView(entry), lp(dp(78), WRAP))
                 }
                 hScroll.addView(row, FrameLayout.LayoutParams(WRAP, WRAP))
                 gridBox.addView(hScroll, lp(MATCH, WRAP))
@@ -108,12 +103,12 @@ fun MainActivity.openDrawer() {
             empty.pad(this, 0, 30, 0, 30)
             gridBox.addView(empty, lp(MATCH, WRAP))
         } else {
-            gridBox.addView(iconGrid(list, store.columns, panelInk(), forceMenu = true), lp(MATCH, WRAP))
+            gridBox.addView(iconGrid(list, store.columns), lp(MATCH, WRAP))
         }
     }
 
     root.addView(searchField("অ্যাপ খুঁজুন (বাংলা / English)") { rebuild(it) }, lp(MATCH, WRAP))
-    val customiseBtn = tv("⚙  সাজান (ডিজাইন বদলাও)", 14f, panelInk(), bold = true)
+    val customiseBtn = tv("⚙  সাজান", 14f, panelInk(), bold = true)
     customiseBtn.pad(this, 4, 12, 4, 2)
     customiseBtn.setOnClickListener { openCustomise() }
     root.addView(customiseBtn, lp(MATCH, WRAP))
@@ -124,7 +119,7 @@ fun MainActivity.openDrawer() {
     showOverlay(root)
 }
 
-/* ---------------- Spotlight (iPhone) ---------------- */
+/* ---------------- Spotlight search ---------------- */
 
 fun MainActivity.openSpotlight() {
     val root = panelShell("খুঁজুন")
@@ -199,7 +194,7 @@ fun MainActivity.openAppLibrary() {
                 empty.pad(this, 0, 30, 0, 30)
                 body.addView(empty, lp(MATCH, WRAP))
             } else {
-                body.addView(iconGrid(list, store.columns, panelInk(), forceMenu = true), lp(MATCH, WRAP))
+                body.addView(iconGrid(list, store.columns), lp(MATCH, WRAP))
             }
             return
         }
@@ -252,7 +247,7 @@ fun MainActivity.openCategory(name: String, entries: List<AppEntry>) {
     val col = vbox()
     val sorted = entries.filter { it.id !in store.hidden.toSet() }
         .sortedBy { it.label.lowercase() }
-    col.addView(iconGrid(sorted, store.columns, panelInk(), forceMenu = true), lp(MATCH, WRAP))
+    col.addView(iconGrid(sorted, store.columns), lp(MATCH, WRAP))
     scroll.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
     root.addView(scroll, lpW(MATCH, 0, 1f))
     showOverlay(root)
@@ -282,7 +277,7 @@ private fun MainActivity.controlButton(
 fun MainActivity.openControlCentre() {
     val root = vbox()
     root.setBackgroundColor(0xE6141830.toInt())
-    root.pad(this, 20, if (store.theme == 3 && store.hideStatusBar) 20 else 48, 20, 20)
+    root.pad(this, 20, if (store.hideStatusBar) 20 else 48, 20, 20)
 
     val header = hbox()
     header.addView(tv("Control Centre", 20f, Color.WHITE, bold = true), lpW(0, WRAP, 1f))
@@ -398,24 +393,28 @@ fun MainActivity.openCustomise() {
         col.addView(t, tLp)
     }
 
-    section("ডিজাইন বেছে নাও")
-    for (theme in listOf(1, 2, 3, 4)) {
-        val btn = choiceButton(themeName(theme), store.theme == theme) {
-            store.theme = theme
-            jiggle = false
-            closeOverlay()
-            renderHome()
-            toastBn(themeName(theme) + " চালু হলো")
-        }
-        val btnLp = lp(MATCH, WRAP)
-        btnLp.bottomMargin = dp(8)
-        col.addView(btn, btnLp)
+    // Default launcher first in সাজান too: status + big button.
+    section("ডিফল্ট লঞ্চার")
+    val isDefaultNow = isDefaultLauncher()
+    col.addView(
+        tv(
+            if (isDefaultNow) "এখন ডিফল্ট আছে ✓ — এটাই ফোনের হোম স্ক্রিন"
+            else "ডিফল্ট করা নেই — ডিজাইনটা শুধু অ্যাপের ভেতরে আছে",
+            14f, panelSub()
+        )
+    )
+    val defaultTopBtn = choiceButton("ডিফল্ট লঞ্চার করো", !isDefaultNow) {
+        requestDefaultLauncher()
     }
+    val defaultTopLp = lp(MATCH, WRAP)
+    defaultTopLp.topMargin = dp(10)
+    col.addView(defaultTopBtn, defaultTopLp)
 
     section("ওয়ালপেপার")
     val wpRow = hbox()
+    val wpNames = listOf("বেগুনি", "নীল", "সবুজ", "সোনালি")
     for (v in 0..3) {
-        val btn = choiceButton(bnDigits((v + 1).toString()), store.wallpaper == v) {
+        val btn = choiceButton(wpNames[v], store.wallpaper == v) {
             store.wallpaper = v
             wallpaper.variant = v
             wallpaper.invalidate()
@@ -469,7 +468,7 @@ fun MainActivity.openCustomise() {
     val statusLp = lp(MATCH, WRAP)
     statusLp.topMargin = dp(14)
     statusRow.addView(
-        tv("স্ট্যাটাস বার লুকাও (iPhone)", 15f, panelInk(), bold = true),
+        tv("স্ট্যাটাস বার লুকাও", 15f, panelInk(), bold = true),
         lpW(0, WRAP, 1f)
     )
     val statusSwitch = Switch(this)
@@ -508,25 +507,10 @@ fun MainActivity.openCustomise() {
         }
     }
 
-    section("ডিফল্ট লঞ্চার")
-    val isDefault = isDefaultLauncher()
-    col.addView(
-        tv(
-            if (isDefault) "এই অ্যাপটাই এখন ডিফল্ট লঞ্চার ✓"
-            else "এই অ্যাপটা এখনো ডিফল্ট লঞ্চার না",
-            14f, panelSub()
-        )
-    )
-    val defaultBtn = choiceButton("ডিফল্ট লঞ্চার করো", !isDefault) {
-        requestDefaultLauncher()
-    }
-    val defaultLp = lp(MATCH, WRAP)
-    defaultLp.topMargin = dp(10)
-    col.addView(defaultBtn, defaultLp)
 
     val about = tv(
         "Launcher • লঞ্চার\nBUILD_ID " + bnDigits(BUILD_ID.toString()) +
-            " • সংস্করণ ২.০\nসব অ্যাপ আসল, কোনো ভুয়া তথ্য নেই।",
+            " • সংস্করণ ৩.০\nএকটাই প্রিমিয়াম ডিজাইন। সব অ্যাপ আসল, কোনো ভুয়া তথ্য নেই।",
         13f, panelSub()
     )
     val aboutLp = lp(MATCH, WRAP)
@@ -546,6 +530,7 @@ fun MainActivity.showAppMenu(entry: AppEntry) {
         if (inFav) "হোম থেকে সরাও" else "হোমে যোগ করো",
         if (inDock) "ডক থেকে সরাও" else "ডকে রাখো",
         "লুকাও",
+        "হোম সাজাও",
         "অ্যাপের তথ্য",
         "আনইনস্টল"
     )
@@ -578,8 +563,13 @@ fun MainActivity.showAppMenu(entry: AppEntry) {
                     closeOverlay()
                     hideApp(entry)
                 }
-                3 -> appInfo(entry)
-                4 -> uninstall(entry)
+                3 -> {
+                    closeOverlay()
+                    jiggle = true
+                    renderHome()
+                }
+                4 -> appInfo(entry)
+                5 -> uninstall(entry)
             }
         }
         .show()

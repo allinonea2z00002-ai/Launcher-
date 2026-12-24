@@ -8,15 +8,13 @@ import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import java.util.concurrent.ConcurrentHashMap
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-const val BUILD_ID = 2
+const val BUILD_ID = 3
 
 data class AppEntry(
     val pkg: String,
@@ -31,9 +29,17 @@ data class AppEntry(
 class Store(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
-    var theme: Int
-        get() = prefs.getInt("theme", 3) // default: আইফোন
-        set(v) = prefs.edit().putInt("theme", v).apply()
+    init {
+        // Build 3: one premium design. Drop the old theme choice and
+        // show the system status bar again unless the user hides it.
+        if (!prefs.getBoolean("build3Migrated", false)) {
+            prefs.edit()
+                .remove("theme")
+                .putBoolean("hideStatusBar", false)
+                .putBoolean("build3Migrated", true)
+                .apply()
+        }
+    }
 
     var wallpaper: Int
         get() = prefs.getInt("wallpaper", 0)
@@ -56,7 +62,7 @@ class Store(ctx: Context) {
         set(v) = prefs.edit().putBoolean("defaultsDone", v).apply()
 
     var hideStatusBar: Boolean
-        get() = prefs.getBoolean("hideStatusBar", true)
+        get() = prefs.getBoolean("hideStatusBar", false)
         set(v) = prefs.edit().putBoolean("hideStatusBar", v).apply()
 
     var build2Migrated: Boolean
@@ -203,19 +209,3 @@ fun clearIconCache() {
     iconCache.clear()
 }
 
-fun wifiOn(ctx: Context): Boolean {
-    return try {
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val net = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(net) ?: return false
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-    } catch (e: Exception) {
-        false
-    }
-}
-
-fun statusRightText(ctx: Context): String {
-    val pct = batteryPercent(ctx)
-    val batt = if (pct >= 0) bnDigits(pct.toString()) + "%" else "—%"
-    return (if (wifiOn(ctx)) "Wi-Fi  " else "") + batt
-}

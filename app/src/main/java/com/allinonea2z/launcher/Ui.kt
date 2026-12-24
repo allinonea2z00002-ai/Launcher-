@@ -84,15 +84,6 @@ fun View.margins(ctx: Context, l: Int, t: Int, r: Int, b: Int) {
 fun alphaColor(color: Int, alpha: Int): Int =
     Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 
-fun themeName(theme: Int): String = when (theme) {
-    1 -> "১. পরিষ্কার মিনিমাল"
-    2 -> "২. গ্লাস প্রিমিয়াম"
-    4 -> "৪. রঙিন গ্রিড"
-    else -> "৩. আইফোন"
-}
 
-fun themeTextColor(theme: Int): Int =
-    if (theme == 1) 0xFF17304A.toInt() else Color.WHITE
-
-fun themeSubColor(theme: Int): Int =
-    if (theme == 1) 0xFF4A6A86.toInt() else 0xFFD8DEEA.toInt()
+/** Premium design text colours (one design, build 3). */
+val PREMIUM_SUB: Int = 0xFFD8DEEA.toInt()
