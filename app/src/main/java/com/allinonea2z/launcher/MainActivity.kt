@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
@@ -18,10 +19,13 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
@@ -30,6 +34,9 @@ class MainActivity : Activity() {
     lateinit var content: FrameLayout
     lateinit var overlay: FrameLayout
     var apps: List<AppEntry> = emptyList()
+    var appsLoaded: Boolean = false
+    private var loadingApps: Boolean = false
+    private val appLoader = Executors.newSingleThreadExecutor()
     var jiggle: Boolean = false
     var torchOn: Boolean = false
     var islandExpanded: Boolean = false
@@ -51,9 +58,8 @@ class MainActivity : Activity() {
                 Intent.ACTION_BATTERY_CHANGED, Intent.ACTION_TIME_TICK -> updateClockViews()
                 Intent.ACTION_PACKAGE_ADDED, Intent.ACTION_PACKAGE_REMOVED,
                 Intent.ACTION_PACKAGE_CHANGED -> {
-                    apps = loadApps(this@MainActivity)
-                    pruneLists()
-                    if (overlay.childCount == 0) renderHome()
+                    clearIconCache()
+                    loadAppsAsync(forceRender = overlay.childCount == 0)
                 }
             }
         }
@@ -62,10 +68,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        apps = loadApps(this)
-        ensureDefaults()
-        pruneLists()
-
+        // Dark window from the very first frame: never a white flash.
+        window.setBackgroundDrawable(ColorDrawable(0xFF0A0A2E.toInt()))
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -83,7 +87,10 @@ class MainActivity : Activity() {
         root.addView(overlay, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
 
+        // Wallpaper + status row + widgets immediately; apps fill in
+        // from the background loader a moment later.
         renderHome()
+        loadAppsAsync(forceRender = true)
 
         val filter = IntentFilter()
         filter.addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -100,6 +107,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        appLoader.shutdownNow()
         try {
             unregisterReceiver(receiver)
         } catch (e: Exception) {
@@ -110,9 +118,86 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        apps = loadApps(this)
-        pruneLists()
-        if (overlay.childCount == 0) renderHome() else updateClockViews()
+        applyStatusBar()
+        if (appsLoaded) {
+            // Keep the current screen; refresh the app list quietly.
+            loadAppsAsync(forceRender = false)
+            if (overlay.childCount == 0) renderHome() else updateClockViews()
+        }
+    }
+
+    /** Load installed apps + pre-render squircle icons off the main thread. */
+    fun loadAppsAsync(forceRender: Boolean) {
+        if (loadingApps) return
+        loadingApps = true
+        val appCtx = applicationContext
+        appLoader.execute {
+            val loaded = try {
+                loadApps(appCtx)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            for (entry in loaded) {
+                try {
+                    squircleBitmap(entry)
+                } catch (e: Exception) {
+                    // icon will render lazily on the UI thread instead
+                }
+            }
+            handler.post {
+                loadingApps = false
+                val firstLoad = !appsLoaded
+                val changed = loaded.map { it.id } != apps.map { it.id }
+                apps = loaded
+                appsLoaded = true
+                ensureDefaults()
+                migrateBuild2()
+                pruneLists()
+                if (forceRender || firstLoad || changed) {
+                    if (overlay.childCount == 0) renderHome()
+                }
+            }
+        }
+    }
+
+    /**
+     * iPhone theme: hide the system status bar and draw our own status row
+     * (time + Dynamic Island + Wi-Fi/battery), so the island sits in the
+     * status row like the demo instead of floating below it. Swipe-down
+     * still reveals the system bar transiently. Other themes keep it.
+     */
+    fun applyStatusBar() {
+        val hide = store.theme == 3 && store.hideStatusBar
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val controller = window.insetsController
+                if (controller != null) {
+                    controller.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (hide) {
+                        controller.hide(WindowInsets.Type.statusBars())
+                    } else {
+                        controller.show(WindowInsets.Type.statusBars())
+                    }
+                }
+            }
+            @Suppress("DEPRECATION")
+            var flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            if (hide && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                flags = flags or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            }
+            if (store.theme == 1) {
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                    View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = flags
+        } catch (e: Exception) {
+            // If Vivo refuses to hide it, our drawn row stays compact.
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -140,6 +225,7 @@ class MainActivity : Activity() {
                 "date" -> dateText()
                 "datetime" -> dateText() + "  •  " + timeText()
                 "island" -> if (islandExpanded) timeText() + "  •  " + batteryText(this) else ""
+                "statusright" -> statusRightText(this)
                 else -> timeText()
             }
         }
@@ -169,28 +255,35 @@ class MainActivity : Activity() {
         if (hidden.size != store.hidden.size) store.hidden = hidden
     }
 
-    private fun ensureDefaults() {
-        if (store.defaultsDone) return
-        val wanted = listOf(
-            "dialer", "contacts", "whatsapp", "youtube", "chrome", "browser",
-            "camera", "gallery", "photos", "messaging", "messages", "settings",
-            "vending", "bkash", "maps", "clock", "calendar", "documentsui",
-            "files", "notes", "telegram", "facebook", "imo"
-        )
+    private val popularKeys = listOf(
+        "whatsapp", "youtube", "chrome", "browser", "camera", "gallery",
+        "photos", "album", "settings", "vending", "bkash", "maps", "clock",
+        "contacts", "messaging", "messages", "dialer", "facebook", "orca",
+        "messenger", "telegram", "imo", "github", "documentsui", "files",
+        "notes", "calendar", "calculator", "weather", "play", "gmail"
+    )
+
+    private fun popularPicks(limit: Int, exclude: Set<String>): ArrayList<String> {
         val picked = ArrayList<String>()
-        for (key in wanted) {
+        for (key in popularKeys) {
             val match = apps.firstOrNull {
-                it.pkg.lowercase().contains(key) && it.id !in picked
+                it.pkg.lowercase().contains(key) && it.id !in picked && it.id !in exclude
             }
             if (match != null) picked.add(match.id)
-            if (picked.size >= 16) break
+            if (picked.size >= limit) break
         }
-        if (picked.size < 8) {
+        if (picked.size < limit) {
             for (app in apps) {
-                if (app.id !in picked) picked.add(app.id)
-                if (picked.size >= 12) break
+                if (app.id !in picked && app.id !in exclude) picked.add(app.id)
+                if (picked.size >= limit) break
             }
         }
+        return picked
+    }
+
+    private fun ensureDefaults() {
+        if (store.defaultsDone || apps.isEmpty()) return
+        val picked = popularPicks(24, emptySet())
         store.favourites = picked
         val dockKeys = listOf("dialer", "messaging", "messages", "chrome", "browser", "camera")
         val dock = ArrayList<String>()
@@ -209,6 +302,22 @@ class MainActivity : Activity() {
         }
         store.dock = dock
         store.defaultsDone = true
+    }
+
+    /**
+     * Build 1 home showed only ~12 apps and looked half-empty. On the
+     * first build-2 run, expand favourites to ~24 once. The flag means
+     * apps the user later removes are never re-added.
+     */
+    private fun migrateBuild2() {
+        if (store.build2Migrated || apps.isEmpty()) return
+        if (store.favourites.size <= 12) {
+            val hidden = store.hidden.toSet()
+            val current = store.favourites.filter { appById(it) != null && it !in hidden }
+            val extra = popularPicks(24 - current.size, current.toSet() + hidden)
+            store.favourites = (current + extra).toMutableList()
+        }
+        store.build2Migrated = true
     }
 
     fun launch(entry: AppEntry) {
@@ -313,6 +422,7 @@ class MainActivity : Activity() {
     }
 
     fun showOverlay(view: View) {
+        applyStatusBar()
         overlay.removeAllViews()
         clockViews.removeAll { it.first.parent == null && overlay.childCount > 0 }
         overlay.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -322,6 +432,7 @@ class MainActivity : Activity() {
 
     fun closeOverlay() {
         overlay.removeAllViews()
+        applyStatusBar()
     }
 
     fun undoHideBar(entry: AppEntry) {

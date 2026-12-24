@@ -87,10 +87,22 @@ class WallpaperView(ctx: Context) : View(ctx) {
     }
 
     private fun drawAurora(canvas: Canvas, w: Float, h: Float) {
-        blob(canvas, w * 0.85f, h * 0.12f, w * 0.75f, 0xFFFF5A8A.toInt(), 150)
-        blob(canvas, w * 0.1f, h * 0.35f, w * 0.8f, 0xFF4B6BFF.toInt(), 150)
-        blob(canvas, w * 0.75f, h * 0.72f, w * 0.85f, 0xFF8A3DFF.toInt(), 140)
-        blob(canvas, w * 0.2f, h * 0.95f, w * 0.7f, 0xFF0EA5C6.toInt(), 110)
+        // Layered aurora blobs over a darker top, closer to the demo.
+        blob(canvas, w * 0.88f, h * 0.06f, w * 0.72f, 0xFFFF5A8A.toInt(), 165)
+        blob(canvas, w * 0.08f, h * 0.22f, w * 0.78f, 0xFF4B6BFF.toInt(), 165)
+        blob(canvas, w * 0.55f, h * 0.42f, w * 0.62f, 0xFFB45CFF.toInt(), 120)
+        blob(canvas, w * 0.82f, h * 0.68f, w * 0.85f, 0xFF8A3DFF.toInt(), 155)
+        blob(canvas, w * 0.12f, h * 0.82f, w * 0.72f, 0xFF0EA5C6.toInt(), 130)
+        blob(canvas, w * 0.62f, h * 1.02f, w * 0.66f, 0xFFFF8A3D.toInt(), 85)
+        // Darken the very top so the status row / island reads cleanly.
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.22f,
+            intArrayOf(0x8C05051A.toInt(), 0x0005051A),
+            null, Shader.TileMode.CLAMP
+        )
+        paint.alpha = 255
+        canvas.drawRect(0f, 0f, w, h * 0.22f, paint)
+        paint.shader = null
     }
 
     private fun drawGlow(canvas: Canvas, w: Float, h: Float) {

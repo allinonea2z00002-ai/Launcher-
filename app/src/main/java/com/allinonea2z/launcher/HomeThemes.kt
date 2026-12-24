@@ -18,15 +18,7 @@ fun MainActivity.renderHome() {
     wallpaper.theme = store.theme
     wallpaper.variant = store.wallpaper
     wallpaper.invalidate()
-    var flags = android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-        android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-        android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-    if (store.theme == 1) {
-        flags = flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-    }
-    @Suppress("DEPRECATION")
-    window.decorView.systemUiVisibility = flags
+    applyStatusBar()
     content.removeAllViews()
     val home = when (store.theme) {
         1 -> buildMinimal()
@@ -64,16 +56,16 @@ private fun MainActivity.swipeGestures(view: View, onUp: () -> Unit, onDown: () 
     }
 }
 
-fun MainActivity.appIconView(entry: AppEntry, labelColor: Int, sizeDp: Int = store.iconSize, forceMenu: Boolean = false): View {
+fun MainActivity.appIconView(entry: AppEntry, labelColor: Int, sizeDp: Int = store.iconSize, forceMenu: Boolean = false, showLabel: Boolean = store.showLabels): View {
     val frame = FrameLayout(this)
     val col = vbox()
     col.gravity = Gravity.CENTER_HORIZONTAL
-    col.pad(this, 2, 6, 2, 6)
+    col.pad(this, 2, 4, 2, 4)
     val icon = ImageView(this)
-    icon.setImageDrawable(entry.icon)
+    icon.setImageBitmap(squircleBitmap(entry))
     icon.scaleType = ImageView.ScaleType.FIT_CENTER
     col.addView(icon, lp(dp(sizeDp), dp(sizeDp)))
-    if (store.showLabels) {
+    if (showLabel) {
         val label = tv(entry.label, 11.5f, labelColor, gravity = Gravity.CENTER)
         label.maxLines = 1
         label.ellipsize = android.text.TextUtils.TruncateAt.END
@@ -145,16 +137,16 @@ fun MainActivity.iconGrid(entries: List<AppEntry>, cols: Int, labelColor: Int, f
     return box
 }
 
-fun MainActivity.dockView(bgColor: Int, labelColor: Int, radius: Float = 26f): View {
+fun MainActivity.dockView(bgColor: Int, labelColor: Int, radius: Float = 26f, showLabels: Boolean = true): View {
     val dock = hbox()
     dock.background = rounded(bgColor, radius, this)
     dock.pad(this, 8, 6, 8, 6)
     val entries = dockEntries().take(4)
     for (entry in entries) {
-        dock.addView(appIconView(entry, labelColor, store.iconSize), lpW(0, WRAP, 1f))
+        dock.addView(appIconView(entry, labelColor, store.iconSize, showLabel = showLabels && store.showLabels), lpW(0, WRAP, 1f))
     }
     if (entries.isEmpty()) {
-        val empty = tv("ডক খালি — অ্যাপে লং-প্রেস করে ডকে রাখো", 13f, labelColor, gravity = Gravity.CENTER)
+        val empty = tv(if (appsLoaded) "ডক খালি — অ্যাপে লং-প্রেস করে ডকে রাখো" else " ", 13f, labelColor, gravity = Gravity.CENTER)
         empty.pad(this, 8, 14, 8, 14)
         dock.addView(empty, lpW(0, WRAP, 1f))
     }
@@ -179,6 +171,48 @@ fun MainActivity.drawerButton(labelColor: Int): View {
     btn.pad(this, 14, 8, 14, 8)
     btn.setOnClickListener { openDrawer() }
     return btn
+}
+
+/**
+ * Visible ১–৪ design switcher on every home screen, like the demo.
+ * The user asked for all 4 designs; switching must not hide in a panel.
+ */
+fun MainActivity.themeSwitcher(): View {
+    if (jiggle) return View(this)
+    val dark = store.theme != 1
+    val pill = hbox()
+    pill.background = rounded(
+        if (dark) alphaColor(Color.BLACK, 92) else alphaColor(Color.WHITE, 190),
+        20f, this,
+        strokeColor = alphaColor(if (dark) Color.WHITE else Color.BLACK, 56),
+        strokeDp = 1
+    )
+    pill.pad(this, 4, 4, 4, 4)
+    for (theme in 1..4) {
+        val selected = store.theme == theme
+        val btn = tv(
+            bnDigits(theme.toString()), 14f,
+            when {
+                selected -> Color.WHITE
+                dark -> Color.WHITE
+                else -> 0xFF33506E.toInt()
+            },
+            bold = true, gravity = Gravity.CENTER
+        )
+        if (selected) btn.background = circle(0xFF2E7CF6.toInt())
+        btn.setOnClickListener {
+            if (store.theme != theme) {
+                store.theme = theme
+                jiggle = false
+                islandExpanded = false
+                closeOverlay()
+                renderHome()
+                toastBn(themeName(theme) + " চালু হলো")
+            }
+        }
+        pill.addView(btn, lp(dp(32), dp(32)))
+    }
+    return pill
 }
 
 private fun MainActivity.homeShell(): LinearLayout {
@@ -212,20 +246,22 @@ fun MainActivity.buildMinimal(): View {
     swipeGestures(root, onUp = { openDrawer() }, onDown = { openControlCentre() })
 
     root.addView(tv("Launcher • লঞ্চার", 13f, sub, bold = true))
-    root.addView(spacer(26))
-    root.addView(clockView(76f, ink))
+    root.addView(spacer(18))
+    root.addView(clockView(72f, ink))
     root.addView(clockView(16f, sub, kind = "date", bold = false))
     root.addView(spacer(6))
     root.addView(batteryView(14f, sub))
     root.addView(spacer(24))
     root.addView(searchPill("অ্যাপ খুঁজুন", dark = false) { openDrawer() }, lp(MATCH, WRAP))
     root.addView(spacer(18))
-    val favs = favouriteEntries().take(store.columns * 2)
+    val favs = favouriteEntries().take(store.columns * 4)
     root.addView(iconGrid(favs, store.columns, ink), lp(MATCH, WRAP))
     root.addView(flexSpacer())
     val btnRow = hbox()
     btnRow.gravity = Gravity.CENTER
     btnRow.addView(drawerButton(ink))
+    btnRow.addView(View(this), lp(dp(10), dp(1)))
+    btnRow.addView(themeSwitcher())
     root.addView(btnRow, lp(MATCH, WRAP))
     root.addView(spacer(8))
     root.addView(
@@ -294,12 +330,14 @@ fun MainActivity.buildGlass(): View {
     root.addView(spacer(14))
     root.addView(searchPill("অ্যাপ খুঁজুন", dark = true) { openDrawer() }, lp(MATCH, WRAP))
     root.addView(spacer(10))
-    val favs = favouriteEntries().take(store.columns * 3)
+    val favs = favouriteEntries().take(store.columns * 4)
     root.addView(iconGrid(favs, store.columns, Color.WHITE), lp(MATCH, WRAP))
     root.addView(flexSpacer())
     val btnRow = hbox()
     btnRow.gravity = Gravity.CENTER
     btnRow.addView(drawerButton(Color.WHITE))
+    btnRow.addView(View(this), lp(dp(10), dp(1)))
+    btnRow.addView(themeSwitcher())
     root.addView(btnRow, lp(MATCH, WRAP))
     root.addView(spacer(6))
     root.addView(dockView(alphaColor(Color.WHITE, 42), Color.WHITE), lp(MATCH, WRAP))
@@ -310,16 +348,23 @@ fun MainActivity.buildGlass(): View {
 
 fun MainActivity.buildIPhone(): View {
     val root = vbox()
-    root.pad(this, 16, 40, 16, 8)
+    val topPad = if (store.hideStatusBar) 12 else 40
+    root.pad(this, 16, topPad, 16, 8)
     swipeGestures(root, onUp = { openAppLibrary() }, onDown = { openControlCentre() })
 
-    // Dynamic Island
-    val islandRow = hbox()
-    islandRow.gravity = Gravity.CENTER
+    // Own status row: time | Dynamic Island | Wi-Fi + battery.
+    // System status bar is hidden in this theme (see applyStatusBar),
+    // so the island sits in the status row like the demo.
+    val statusRow = hbox()
+    statusRow.gravity = Gravity.CENTER_VERTICAL
+    val statusTime = clockView(15f, Color.WHITE)
+    statusTime.maxLines = 1
+    statusTime.setShadowLayer(3f, 0f, 1f, alphaColor(Color.BLACK, 110))
+    statusRow.addView(statusTime, lpW(0, WRAP, 1f))
     val island = hbox()
     island.gravity = Gravity.CENTER
     island.background = rounded(Color.BLACK, 24f, this)
-    island.pad(this, 18, 7, 18, 7)
+    island.pad(this, 14, 6, 14, 6)
     val islandText = clockView(12.5f, Color.WHITE, kind = "island")
     island.addView(islandText)
     val dot = View(this)
@@ -329,10 +374,23 @@ fun MainActivity.buildIPhone(): View {
     island.addView(dot, dotLp)
     island.setOnClickListener {
         islandExpanded = !islandExpanded
-        updateClockViews()
+        renderHome()
+        if (islandExpanded) {
+            handler.postDelayed({
+                if (islandExpanded) {
+                    islandExpanded = false
+                    if (overlay.childCount == 0) renderHome()
+                }
+            }, 3500)
+        }
     }
-    islandRow.addView(island, lp(if (islandExpanded) MATCH else dp(150), WRAP))
-    root.addView(islandRow, lp(MATCH, WRAP))
+    statusRow.addView(island, lp(dp(if (islandExpanded) 230 else 124), dp(34)))
+    val statusRight = clockView(13f, Color.WHITE, kind = "statusright")
+    statusRight.maxLines = 1
+    statusRight.gravity = Gravity.END
+    statusRight.setShadowLayer(3f, 0f, 1f, alphaColor(Color.BLACK, 110))
+    statusRow.addView(statusRight, lpW(0, WRAP, 1f))
+    root.addView(statusRow, lp(MATCH, WRAP))
     root.addView(spacer(12))
 
     if (jiggle) {
@@ -358,25 +416,45 @@ fun MainActivity.buildIPhone(): View {
         root.addView(spacer(10))
     }
 
-    // iOS widget: clock + calendar + real battery (no fake weather)
-    val widget = hbox()
-    widget.background = rounded(alphaColor(Color.WHITE, 235), 24f, this)
-    widget.pad(this, 18, 14, 18, 14)
-    val wLeft = vbox()
-    wLeft.addView(tv(weekdayText(), 13f, 0xFFFF3B30.toInt(), bold = true))
-    wLeft.addView(tv(dayNumberText(), 40f, 0xFF111111.toInt(), bold = true))
-    wLeft.addView(tv(monthText(), 12f, 0xFF666666.toInt()))
-    widget.addView(wLeft, lpW(0, WRAP, 1f))
-    val wRight = vbox()
-    wRight.gravity = Gravity.END
-    wRight.addView(clockView(34f, 0xFF111111.toInt()))
-    wRight.addView(batteryView(13f, 0xFF2E7D32.toInt()))
-    wRight.addView(tv("Launcher", 12f, 0xFF888888.toInt(), gravity = Gravity.END))
-    widget.addView(wRight)
-    root.addView(widget, lp(MATCH, WRAP))
-    root.addView(spacer(14))
+    // iOS widget row: two small translucent-dark glass widgets.
+    // Real data only: calendar date, live time, real battery %.
+    val widgetRow = hbox()
+    val calWidget = vbox()
+    calWidget.background = rounded(
+        alphaColor(Color.BLACK, 92), 24f, this,
+        strokeColor = alphaColor(Color.WHITE, 64), strokeDp = 1
+    )
+    calWidget.pad(this, 16, 12, 16, 12)
+    calWidget.addView(tv(weekdayText(), 13f, 0xFFFF6B61.toInt(), bold = true))
+    calWidget.addView(tv(dayNumberText(), 38f, Color.WHITE, bold = true))
+    calWidget.addView(tv(monthText(), 12f, 0xFFD8DEEA.toInt()))
+    widgetRow.addView(calWidget, lpW(0, WRAP, 1f))
+    widgetRow.addView(View(this), lp(dp(12), dp(1)))
+    val clockWidget = vbox()
+    clockWidget.background = rounded(
+        alphaColor(Color.BLACK, 92), 24f, this,
+        strokeColor = alphaColor(Color.WHITE, 64), strokeDp = 1
+    )
+    clockWidget.pad(this, 16, 12, 16, 12)
+    clockWidget.addView(tv("ঘড়ি ও ব্যাটারি", 12f, 0xFFD8DEEA.toInt(), bold = true))
+    clockWidget.addView(clockView(32f, Color.WHITE))
+    clockWidget.addView(batteryView(13f, 0xFF7CE8A8.toInt()))
+    val pct = batteryPercent(this)
+    val barBg = FrameLayout(this)
+    barBg.background = rounded(alphaColor(Color.WHITE, 55), 5f, this)
+    val fill = View(this)
+    fill.background = rounded(0xFF3ECF8E.toInt(), 5f, this)
+    val fillWidth = if (pct >= 0) (pct * 1.1f).toInt().coerceIn(4, 110) else 4
+    barBg.addView(fill, FrameLayout.LayoutParams(dp(fillWidth), dp(7)))
+    val barLp = lp(MATCH, dp(7))
+    barLp.topMargin = dp(7)
+    clockWidget.addView(barBg, barLp)
+    widgetRow.addView(clockWidget, lpW(0, WRAP, 1f))
+    root.addView(widgetRow, lp(MATCH, WRAP))
+    root.addView(spacer(12))
 
-    val favs = favouriteEntries().take(store.columns * 3)
+    // 5 rows of apps: home fills down to the dots/dock, no empty half.
+    val favs = favouriteEntries().take(store.columns * 5)
     root.addView(iconGrid(favs, store.columns, Color.WHITE), lp(MATCH, WRAP))
     root.addView(flexSpacer())
 
@@ -393,9 +471,14 @@ fun MainActivity.buildIPhone(): View {
     searchLp.leftMargin = dp(12)
     search.setOnClickListener { openSpotlight() }
     dotsRow.addView(search, searchLp)
+    dotsRow.addView(View(this), lp(dp(10), dp(1)))
+    dotsRow.addView(themeSwitcher())
     root.addView(dotsRow, lp(MATCH, WRAP))
     root.addView(spacer(10))
-    root.addView(dockView(alphaColor(Color.WHITE, 64), Color.WHITE, radius = 30f), lp(MATCH, WRAP))
+    root.addView(
+        dockView(alphaColor(Color.WHITE, 64), Color.WHITE, radius = 30f, showLabels = false),
+        lp(MATCH, WRAP)
+    )
     root.addView(spacer(10))
     val homeBarRow = hbox()
     homeBarRow.gravity = Gravity.CENTER
@@ -443,7 +526,7 @@ fun MainActivity.buildColourful(): View {
             miniLp.topMargin = dp(8)
             for (entry in entries.take(4)) {
                 val iv = ImageView(this)
-                iv.setImageDrawable(entry.icon)
+                iv.setImageBitmap(squircleBitmap(entry))
                 val ivLp = lp(dp(30), dp(30))
                 ivLp.rightMargin = dp(6)
                 miniRow.addView(iv, ivLp)
@@ -464,7 +547,7 @@ fun MainActivity.buildColourful(): View {
     col.addView(tv("পছন্দের অ্যাপ", 15f, Color.WHITE, bold = true))
     col.addView(spacer(6))
     col.addView(
-        iconGrid(favouriteEntries().take(store.columns * 2), store.columns, Color.WHITE),
+        iconGrid(favouriteEntries().take(store.columns * 3), store.columns, Color.WHITE),
         lp(MATCH, WRAP)
     )
     scroll.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -473,6 +556,8 @@ fun MainActivity.buildColourful(): View {
     val btnRow = hbox()
     btnRow.gravity = Gravity.CENTER
     btnRow.addView(drawerButton(Color.WHITE))
+    btnRow.addView(View(this), lp(dp(10), dp(1)))
+    btnRow.addView(themeSwitcher())
     root.addView(btnRow, lp(MATCH, WRAP))
     root.addView(spacer(6))
     root.addView(dockView(alphaColor(Color.BLACK, 70), Color.WHITE), lp(MATCH, WRAP))

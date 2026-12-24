@@ -31,7 +31,7 @@ private fun MainActivity.panelSub(): Int = themeSubColor(store.theme)
 private fun MainActivity.panelShell(title: String): LinearLayout {
     val root = vbox()
     root.setBackgroundColor(panelBg())
-    root.pad(this, 18, 44, 18, 16)
+    root.pad(this, 18, if (store.theme == 3 && store.hideStatusBar) 18 else 44, 18, 16)
     val header = hbox()
     header.addView(tv(title, 22f, panelInk(), bold = true), lpW(0, WRAP, 1f))
     val close = tv("✕", 20f, panelInk(), bold = true, gravity = Gravity.CENTER)
@@ -157,7 +157,7 @@ fun MainActivity.openSpotlight() {
             row.background = rounded(alphaColor(Color.WHITE, 34), 16f, this)
             row.pad(this, 12, 8, 12, 8)
             val iv = ImageView(this)
-            iv.setImageDrawable(entry.icon)
+            iv.setImageBitmap(squircleBitmap(entry))
             row.addView(iv, lp(dp(38), dp(38)))
             val name = tv(entry.label, 16f, panelInk())
             val nameLp = lpW(0, WRAP, 1f)
@@ -220,7 +220,7 @@ fun MainActivity.openAppLibrary() {
                 miniLp.topMargin = dp(8)
                 for (entry in entries.take(4)) {
                     val iv = ImageView(this)
-                    iv.setImageDrawable(entry.icon)
+                    iv.setImageBitmap(squircleBitmap(entry))
                     val ivLp = lp(dp(32), dp(32))
                     ivLp.rightMargin = dp(6)
                     mini.addView(iv, ivLp)
@@ -282,7 +282,7 @@ private fun MainActivity.controlButton(
 fun MainActivity.openControlCentre() {
     val root = vbox()
     root.setBackgroundColor(0xE6141830.toInt())
-    root.pad(this, 20, 48, 20, 20)
+    root.pad(this, 20, if (store.theme == 3 && store.hideStatusBar) 20 else 48, 20, 20)
 
     val header = hbox()
     header.addView(tv("Control Centre", 20f, Color.WHITE, bold = true), lpW(0, WRAP, 1f))
@@ -465,6 +465,22 @@ fun MainActivity.openCustomise() {
     labelRow.addView(labelSwitch)
     col.addView(labelRow, labelLp)
 
+    val statusRow = hbox()
+    val statusLp = lp(MATCH, WRAP)
+    statusLp.topMargin = dp(14)
+    statusRow.addView(
+        tv("স্ট্যাটাস বার লুকাও (iPhone)", 15f, panelInk(), bold = true),
+        lpW(0, WRAP, 1f)
+    )
+    val statusSwitch = Switch(this)
+    statusSwitch.isChecked = store.hideStatusBar
+    statusSwitch.setOnCheckedChangeListener { _, checked ->
+        store.hideStatusBar = checked
+        applyStatusBar()
+    }
+    statusRow.addView(statusSwitch)
+    col.addView(statusRow, statusLp)
+
     section("লুকানো অ্যাপ")
     val hiddenEntries = store.hidden.mapNotNull { appById(it) }
     if (hiddenEntries.isEmpty()) {
@@ -473,7 +489,7 @@ fun MainActivity.openCustomise() {
         for (entry in hiddenEntries) {
             val row = hbox()
             val iv = ImageView(this)
-            iv.setImageDrawable(entry.icon)
+            iv.setImageBitmap(squircleBitmap(entry))
             row.addView(iv, lp(dp(34), dp(34)))
             val name = tv(entry.label, 15f, panelInk())
             val nameLp = lpW(0, WRAP, 1f)
@@ -510,7 +526,7 @@ fun MainActivity.openCustomise() {
 
     val about = tv(
         "Launcher • লঞ্চার\nBUILD_ID " + bnDigits(BUILD_ID.toString()) +
-            " • সংস্করণ ১.০\nসব অ্যাপ আসল, কোনো ভুয়া তথ্য নেই।",
+            " • সংস্করণ ২.০\nসব অ্যাপ আসল, কোনো ভুয়া তথ্য নেই।",
         13f, panelSub()
     )
     val aboutLp = lp(MATCH, WRAP)

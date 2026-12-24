@@ -3,13 +3,20 @@ package com.allinonea2z.launcher
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import java.util.concurrent.ConcurrentHashMap
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-const val BUILD_ID = 1
+const val BUILD_ID = 2
 
 data class AppEntry(
     val pkg: String,
@@ -47,6 +54,14 @@ class Store(ctx: Context) {
     var defaultsDone: Boolean
         get() = prefs.getBoolean("defaultsDone", false)
         set(v) = prefs.edit().putBoolean("defaultsDone", v).apply()
+
+    var hideStatusBar: Boolean
+        get() = prefs.getBoolean("hideStatusBar", true)
+        set(v) = prefs.edit().putBoolean("hideStatusBar", v).apply()
+
+    var build2Migrated: Boolean
+        get() = prefs.getBoolean("build2Migrated", false)
+        set(v) = prefs.edit().putBoolean("build2Migrated", v).apply()
 
     private fun loadList(key: String): MutableList<String> {
         val raw = prefs.getString(key, "") ?: ""
@@ -155,4 +170,52 @@ fun batteryPercent(ctx: Context): Int {
 fun batteryText(ctx: Context): String {
     val v = batteryPercent(ctx)
     return if (v >= 0) "ব্যাটারি " + bnDigits(v.toString()) + "%" else "ব্যাটারি —"
+}
+
+/* ---- Squircle icon bitmaps, cached so home re-entry is instant ---- */
+
+private val iconCache = ConcurrentHashMap<String, Bitmap>()
+
+fun squircleBitmap(entry: AppEntry): Bitmap {
+    iconCache[entry.id]?.let { return it }
+    val size = 192
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val radius = size * 0.235f
+    val path = Path()
+    path.addRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), radius, radius, Path.Direction.CW)
+    canvas.clipPath(path)
+    val icon = entry.icon
+    val oldBounds = icon.bounds
+    try {
+        icon.setBounds(0, 0, size, size)
+        icon.draw(canvas)
+    } catch (e: Exception) {
+        // leave transparent; label still shows
+    } finally {
+        icon.bounds = oldBounds
+    }
+    iconCache[entry.id] = bmp
+    return bmp
+}
+
+fun clearIconCache() {
+    iconCache.clear()
+}
+
+fun wifiOn(ctx: Context): Boolean {
+    return try {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    } catch (e: Exception) {
+        false
+    }
+}
+
+fun statusRightText(ctx: Context): String {
+    val pct = batteryPercent(ctx)
+    val batt = if (pct >= 0) bnDigits(pct.toString()) + "%" else "—%"
+    return (if (wifiOn(ctx)) "Wi-Fi  " else "") + batt
 }
